@@ -4,7 +4,7 @@ expertMode = true
 
 [nix]
 channel = "stable-25_05"
-packages = ["libxcrypt", "ffmpeg"]
+packages = ["ffmpeg", "libxcrypt"]
 
 [workflows]
 runButton = "Project"

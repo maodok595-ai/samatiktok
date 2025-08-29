@@ -62,9 +62,10 @@ class VideoProcessor:
         try:
             output_path = os.path.join(self.temp_dir, f"{task_id}_input.%(ext)s")
             
+            # Configuration optimisée pour YouTube 2025
             ydl_opts = {
                 'outtmpl': output_path,
-                'format': 'best[height<=720]/best[height<=480]/worst',
+                'format': 'best[height<=720]/best[height<=480]/18/worst',
                 'extractaudio': False,
                 'writeinfojson': False,
                 'writedescription': False,
@@ -74,28 +75,27 @@ class VideoProcessor:
                 'no_warnings': True,
                 'quiet': True,
                 'no_color': True,
-                'user_agent': 'Mozilla/5.0 (Linux; Android 11; SM-G973F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.120 Mobile Safari/537.36',
                 'extractor_args': {
                     'youtube': {
-                        'player_client': ['android_creator', 'android_music', 'android', 'ios'],
-                        'skip': ['dash', 'hls']
+                        'player_client': ['ios', 'android_embedded', 'android_creator'],
+                        'skip': ['dash', 'hls'],
+                        'innertube_host': 'youtubei.googleapis.com',
+                        'innertube_key': None,
+                        'check_formats': None
                     }
                 },
+                'user_agent': 'com.google.ios.youtube/19.09.3 (iPhone14,3; U; CPU iOS 15_6 like Mac OS X)',
                 'http_headers': {
                     'Accept': '*/*',
                     'Accept-Language': 'en-US,en;q=0.9',
-                    'Accept-Encoding': 'gzip, deflate, br',
-                    'Connection': 'keep-alive',
-                    'Sec-Fetch-Dest': 'empty',
-                    'Sec-Fetch-Mode': 'cors',
-                    'Sec-Fetch-Site': 'same-origin',
-                    'X-YouTube-Client-Name': '14',
-                    'X-YouTube-Client-Version': '16.20'
+                    'Accept-Encoding': 'gzip, deflate',
+                    'User-Agent': 'com.google.ios.youtube/19.09.3 (iPhone14,3; U; CPU iOS 15_6 like Mac OS X)'
                 },
-                'cookiefile': None,
-                'sleep_interval': 0,
-                'max_sleep_interval': 0,
-                'age_limit': None
+                'sleep_interval': 1,
+                'max_sleep_interval': 3,
+                'retries': 3,
+                'fragment_retries': 3,
+                'socket_timeout': 30
             }
             
             # Run yt-dlp in executor to avoid blocking
@@ -117,19 +117,24 @@ class VideoProcessor:
                         # Try multiple fallback strategies for YouTube
                         fallback_strategies = [
                             {
-                                'format': 'worst/bestvideo[height<=480]+bestaudio/best',
-                                'extractor_args': {'youtube': {'player_client': ['android_embedded']}},
-                                'user_agent': 'com.google.android.youtube/17.31.35 (Linux; U; Android 11) gzip'
+                                'format': '18/worst',  # Format 18 = 360p MP4
+                                'extractor_args': {'youtube': {'player_client': ['android_testsuite']}},
+                                'user_agent': 'com.google.android.youtube/17.36.4 (Linux; U; Android 12; SM-G960F) gzip'
                             },
                             {
-                                'format': '18/worst',  # 360p mp4
-                                'extractor_args': {'youtube': {'player_client': ['tv_embedded']}},
-                                'user_agent': 'Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebkit/538.1'
+                                'format': 'worst[ext=mp4]',
+                                'extractor_args': {'youtube': {'player_client': ['mediaconnect']}},
+                                'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
                             },
                             {
                                 'format': 'worst',
+                                'extractor_args': {'youtube': {'player_client': ['web']}},
+                                'user_agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36'
+                            },
+                            {
+                                'format': 'worst/best[height<=360]',
                                 'extractor_args': None,
-                                'user_agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_6 like Mac OS X) AppleWebKit/605.1.15'
+                                'user_agent': 'YouTubeAndroidTestSuite/1.9'
                             }
                         ]
                         
