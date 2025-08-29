@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Générateur de Vidéos TikTok</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="/static/style.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container-fluid">
+        <div class="row">
+            <!-- Header -->
+            <div class="col-12">
+                <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
+                    <div class="container">
+                        <a class="navbar-brand" href="#">
+                            <i class="fab fa-tiktok me-2"></i>
+                            Générateur TikTok
+                        </a>
+                    </div>
+                </nav>
+            </div>
+        </div>
+
+        <div class="row">
+            <!-- Main Content -->
+            <div class="col-lg-8 col-md-12">
+                <div class="container mt-4">
+                    <!-- URL Input Section -->
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-primary text-white">
+                            <h5 class="mb-0">
+                                <i class="fas fa-link me-2"></i>
+                                Saisir l'URL de la vidéo
+                            </h5>
+                        </div>
+                        <div class="card-body">
+                            <form id="videoForm">
+                                <div class="mb-3">
+                                    <label for="videoUrl" class="form-label">URL de la vidéo</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text">
+                                            <i class="fas fa-globe"></i>
+                                        </span>
+                                        <input type="url" class="form-control" id="videoUrl" 
+                                               placeholder="https://youtube.com/watch?v=..." required>
+                                    </div>
+                                    <div class="form-text">
+                                        Supporté: YouTube, Vimeo, TikTok, Instagram, Facebook, et plus
+                                    </div>
+                                </div>
+
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <label for="maxDuration" class="form-label">Durée maximale (secondes)</label>
+                                        <input type="range" class="form-range" id="maxDuration" 
+                                               min="5" max="60" value="60" oninput="updateDurationDisplay(this.value)">
+                                        <div class="form-text">
+                                            Durée: <span id="durationDisplay">60</span> secondes
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label for="cropType" class="form-label">Type de recadrage</label>
+                                        <select class="form-select" id="cropType">
+                                            <option value="auto">Automatique</option>
+                                            <option value="center">Centre</option>
+                                            <option value="top">Haut</option>
+                                            <option value="bottom">Bas</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Enhancement Options -->
+                    <div class="card shadow-sm mt-4">
+                        <div class="card-header bg-success text-white">
+                            <h5 class="mb-0">
+                                <i class="fas fa-magic me-2"></i>
+                                Options d'amélioration
+                            </h5>
+                        </div>
+                        <div class="card-body">
+                            <!-- Text Overlay -->
+                            <div class="row mb-3">
+                                <div class="col-md-8">
+                                    <label for="addText" class="form-label">Ajouter du texte</label>
+                                    <input type="text" class="form-control" id="addText" 
+                                           placeholder="Texte à afficher sur la vidéo" maxlength="100">
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="textPosition" class="form-label">Position du texte</label>
+                                    <select class="form-select" id="textPosition">
+                                        <option value="bottom">Bas</option>
+                                        <option value="top">Haut</option>
+                                        <option value="center">Centre</option>
+                                        <option value="top_left">Haut gauche</option>
+                                        <option value="top_right">Haut droite</option>
+                                        <option value="bottom_left">Bas gauche</option>
+                                        <option value="bottom_right">Bas droite</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <!-- Filters -->
+                            <div class="mb-3">
+                                <label for="filterType" class="form-label">Filtre</label>
+                                <select class="form-select" id="filterType">
+                                    <option value="none">Aucun</option>
+                                    <option value="vintage">Vintage</option>
+                                    <option value="bright">Lumineux</option>
+                                    <option value="dramatic">Dramatique</option>
+                                    <option value="warm">Chaud</option>
+                                    <option value="cool">Froid</option>
+                                </select>
+                            </div>
+
+                            <!-- Color Adjustments -->
+                            <div class="row">
+                                <div class="col-md-4">
+                                    <label for="brightness" class="form-label">Luminosité</label>
+                                    <input type="range" class="form-range" id="brightness" 
+                                           min="0.1" max="3" step="0.1" value="1.0" 
+                                           oninput="updateBrightnessDisplay(this.value)">
+                                    <div class="form-text">
+                                        <span id="brightnessDisplay">1.0</span>
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="contrast" class="form-label">Contraste</label>
+                                    <input type="range" class="form-range" id="contrast" 
+                                           min="0.1" max="3" step="0.1" value="1.0"
+                                           oninput="updateContrastDisplay(this.value)">
+                                    <div class="form-text">
+                                        <span id="contrastDisplay">1.0</span>
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="saturation" class="form-label">Saturation</label>
+                                    <input type="range" class="form-range" id="saturation" 
+                                           min="0.1" max="3" step="0.1" value="1.0"
+                                           oninput="updateSaturationDisplay(this.value)">
+                                    <div class="form-text">
+                                        <span id="saturationDisplay">1.0</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Process Button -->
+                    <div class="text-center mt-4">
+                        <button type="button" class="btn btn-primary btn-lg" id="processBtn" onclick="processVideo()">
+                            <i class="fas fa-video me-2"></i>
+                            Générer la vidéo TikTok
+                        </button>
+                    </div>
+
+                    <!-- Progress Section -->
+                    <div class="card mt-4" id="progressSection" style="display: none;">
+                        <div class="card-body">
+                            <h6>Traitement en cours...</h6>
+                            <div class="progress">
+                                <div class="progress-bar progress-bar-striped progress-bar-animated" 
+                                     id="progressBar" role="progressbar" style="width: 0%"></div>
+                            </div>
+                            <div class="mt-2" id="progressText">Initialisation...</div>
+                        </div>
+                    </div>
+
+                    <!-- Result Section -->
+                    <div class="card mt-4" id="resultSection" style="display: none;">
+                        <div class="card-header bg-success text-white">
+                            <h5 class="mb-0">
+                                <i class="fas fa-check-circle me-2"></i>
+                                Vidéo générée avec succès
+                            </h5>
+                        </div>
+                        <div class="card-body">
+                            <div class="d-grid gap-2">
+                                <button type="button" class="btn btn-success" id="downloadBtn">
+                                    <i class="fas fa-download me-2"></i>
+                                    Télécharger la vidéo
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary" onclick="resetForm()">
+                                    <i class="fas fa-redo me-2"></i>
+                                    Nouvelle vidéo
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sidebar -->
+            <div class="col-lg-4 col-md-12">
+                <div class="container mt-4">
+                    <!-- Instructions -->
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-info text-white">
+                            <h6 class="mb-0">
+                                <i class="fas fa-info-circle me-2"></i>
+                                Instructions
+                            </h6>
+                        </div>
+                        <div class="card-body">
+                            <ol class="small">
+                                <li>Copiez l'URL de votre vidéo depuis YouTube, TikTok, Instagram, etc.</li>
+                                <li>Collez l'URL dans le champ ci-dessus</li>
+                                <li>Ajustez les paramètres d'amélioration selon vos besoins</li>
+                                <li>Cliquez sur "Générer la vidéo TikTok"</li>
+                                <li>Attendez le traitement (peut prendre quelques minutes)</li>
+                                <li>Téléchargez votre vidéo optimisée pour TikTok</li>
+                            </ol>
+                        </div>
+                    </div>
+
+                    <!-- Tips -->
+                    <div class="card shadow-sm mt-3">
+                        <div class="card-header bg-warning text-dark">
+                            <h6 class="mb-0">
+                                <i class="fas fa-lightbulb me-2"></i>
+                                Conseils TikTok
+                            </h6>
+                        </div>
+                        <div class="card-body">
+                            <ul class="small">
+                                <li><strong>Format:</strong> Vertical 9:16 optimal</li>
+                                <li><strong>Durée:</strong> 15-60 secondes idéal</li>
+                                <li><strong>Qualité:</strong> 720p minimum recommandé</li>
+                                <li><strong>Texte:</strong> Police lisible, contraste élevé</li>
+                                <li><strong>Son:</strong> Musique tendance recommandée</li>
+                                <li><strong>Début:</strong> Accrochez dans les 3 premières secondes</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <!-- Supported Platforms -->
+                    <div class="card shadow-sm mt-3">
+                        <div class="card-header bg-secondary text-white">
+                            <h6 class="mb-0">
+                                <i class="fas fa-globe me-2"></i>
+                                Plateformes supportées
+                            </h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="row text-center">
+                                <div class="col-4 mb-2">
+                                    <i class="fab fa-youtube text-danger fa-2x"></i>
+                                    <div class="small">YouTube</div>
+                                </div>
+                                <div class="col-4 mb-2">
+                                    <i class="fab fa-tiktok text-dark fa-2x"></i>
+                                    <div class="small">TikTok</div>
+                                </div>
+                                <div class="col-4 mb-2">
+                                    <i class="fab fa-instagram text-primary fa-2x"></i>
+                                    <div class="small">Instagram</div>
+                                </div>
+                                <div class="col-4 mb-2">
+                                    <i class="fab fa-vimeo text-info fa-2x"></i>
+                                    <div class="small">Vimeo</div>
+                                </div>
+                                <div class="col-4 mb-2">
+                                    <i class="fab fa-facebook text-primary fa-2x"></i>
+                                    <div class="small">Facebook</div>
+                                </div>
+                                <div class="col-4 mb-2">
+                                    <i class="fab fa-twitter text-info fa-2x"></i>
+                                    <div class="small">Twitter</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Error Modal -->
+    <div class="modal fade" id="errorModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title">
+                        <i class="fas fa-exclamation-triangle me-2"></i>
+                        Erreur
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body" id="errorMessage">
+                    Une erreur s'est produite.
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fermer</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/static/script.js"></script>
+</body>
+</html>

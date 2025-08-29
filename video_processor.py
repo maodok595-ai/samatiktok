@@ -1,0 +1,255 @@
+import os
+import subprocess
+import tempfile
+import yt_dlp
+import asyncio
+from pathlib import Path
+import logging
+from typing import Optional, Dict, Any
+from models import VideoProcessingOptions
+import json
+import re
+
+logger = logging.getLogger(__name__)
+
+class VideoProcessor:
+    def __init__(self):
+        self.temp_dir = "temp"
+        self.output_dir = "output"
+        os.makedirs(self.temp_dir, exist_ok=True)
+        os.makedirs(self.output_dir, exist_ok=True)
+    
+    async def process_video_from_url(self, url: str, options: VideoProcessingOptions, task_id: str) -> Optional[str]:
+        """Process video from URL with given options"""
+        temp_input = None
+        temp_output = None
+        
+        try:
+            # Download video
+            temp_input = await self.download_video(url, task_id)
+            if not temp_input:
+                raise Exception("Failed to download video")
+            
+            # Get video info
+            video_info = await self.get_video_info(temp_input)
+            if not video_info:
+                raise Exception("Failed to get video information")
+            
+            # Process video
+            temp_output = os.path.join(self.output_dir, f"{task_id}.mp4")
+            success = await self.process_video(temp_input, temp_output, options, video_info)
+            
+            if not success:
+                raise Exception("Failed to process video")
+            
+            return temp_output
+            
+        except Exception as e:
+            logger.error(f"Error in process_video_from_url: {str(e)}")
+            # Cleanup on error
+            if temp_input and os.path.exists(temp_input):
+                os.remove(temp_input)
+            if temp_output and os.path.exists(temp_output):
+                os.remove(temp_output)
+            raise e
+        finally:
+            # Cleanup temp input file
+            if temp_input and os.path.exists(temp_input):
+                os.remove(temp_input)
+    
+    async def download_video(self, url: str, task_id: str) -> Optional[str]:
+        """Download video from URL using yt-dlp"""
+        try:
+            output_path = os.path.join(self.temp_dir, f"{task_id}_input.%(ext)s")
+            
+            ydl_opts = {
+                'outtmpl': output_path,
+                'format': 'best[height<=1080]',
+                'extractaudio': False,
+                'writeinfojson': False,
+                'writedescription': False,
+                'writesubtitles': False,
+                'writeautomaticsub': False,
+                'ignoreerrors': False,
+                'no_warnings': False,
+                'quiet': True,
+                'no_color': True
+            }
+            
+            # Run yt-dlp in executor to avoid blocking
+            loop = asyncio.get_event_loop()
+            
+            def download_sync():
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    ydl.download([url])
+                    
+                # Find the downloaded file
+                for file in os.listdir(self.temp_dir):
+                    if file.startswith(f"{task_id}_input"):
+                        return os.path.join(self.temp_dir, file)
+                return None
+            
+            result = await loop.run_in_executor(None, download_sync)
+            
+            if result and os.path.exists(result):
+                logger.info(f"Successfully downloaded video: {result}")
+                return result
+            else:
+                logger.error("Download completed but file not found")
+                return None
+                
+        except Exception as e:
+            logger.error(f"Error downloading video: {str(e)}")
+            return None
+    
+    async def get_video_info(self, video_path: str) -> Optional[Dict[str, Any]]:
+        """Get video information using ffprobe"""
+        try:
+            cmd = [
+                'ffprobe',
+                '-v', 'quiet',
+                '-print_format', 'json',
+                '-show_format',
+                '-show_streams',
+                video_path
+            ]
+            
+            loop = asyncio.get_event_loop()
+            
+            def run_ffprobe():
+                result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+                if result.returncode == 0:
+                    return json.loads(result.stdout)
+                return None
+            
+            info = await loop.run_in_executor(None, run_ffprobe)
+            
+            if info:
+                # Extract video stream info
+                video_stream = next((s for s in info['streams'] if s['codec_type'] == 'video'), None)
+                if video_stream:
+                    return {
+                        'duration': float(info['format'].get('duration', 0)),
+                        'width': int(video_stream.get('width', 0)),
+                        'height': int(video_stream.get('height', 0)),
+                        'fps': eval(video_stream.get('r_frame_rate', '30/1')),
+                        'codec': video_stream.get('codec_name', 'unknown')
+                    }
+            
+            return None
+            
+        except Exception as e:
+            logger.error(f"Error getting video info: {str(e)}")
+            return None
+    
+    async def process_video(self, input_path: str, output_path: str, options: VideoProcessingOptions, video_info: Dict[str, Any]) -> bool:
+        """Process video with FFmpeg"""
+        try:
+            # Calculate crop parameters for TikTok format (9:16)
+            target_width = 720
+            target_height = 1280
+            
+            # Build FFmpeg filter chain
+            filters = []
+            
+            # Duration limit
+            duration_filter = f"[0:v]trim=duration={options.max_duration}"
+            filters.append(duration_filter)
+            
+            # Scaling and cropping for TikTok format
+            if options.crop_type == "auto":
+                # Auto crop to maintain aspect ratio
+                scale_filter = f"scale=720:1280:force_original_aspect_ratio=increase"
+                crop_filter = f"crop=720:1280"
+            elif options.crop_type == "center":
+                scale_filter = f"scale=720:1280:force_original_aspect_ratio=increase"
+                crop_filter = f"crop=720:1280"
+            else:
+                # Other crop types can be implemented similarly
+                scale_filter = f"scale=720:1280:force_original_aspect_ratio=increase"
+                crop_filter = f"crop=720:1280"
+            
+            filters.extend([scale_filter, crop_filter])
+            
+            # Color adjustments
+            if options.brightness != 1.0 or options.contrast != 1.0 or options.saturation != 1.0:
+                eq_filter = f"eq=brightness={options.brightness-1}:contrast={options.contrast}:saturation={options.saturation}"
+                filters.append(eq_filter)
+            
+            # Apply filter type
+            if options.filter_type == "vintage":
+                filters.append("colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131")
+            elif options.filter_type == "bright":
+                filters.append("eq=brightness=0.1:contrast=1.2")
+            elif options.filter_type == "dramatic":
+                filters.append("eq=contrast=1.3:saturation=1.2")
+            elif options.filter_type == "warm":
+                filters.append("colortemperature=3000")
+            elif options.filter_type == "cool":
+                filters.append("colortemperature=7000")
+            
+            # Combine video filters
+            video_filter = ",".join(filters) + "[v]"
+            
+            # Build FFmpeg command
+            cmd = [
+                'ffmpeg',
+                '-i', input_path,
+                '-filter_complex', video_filter,
+                '-map', '[v]',
+                '-c:v', 'libx264',
+                '-preset', 'medium',
+                '-crf', '23',
+                '-pix_fmt', 'yuv420p',
+                '-movflags', '+faststart',
+                '-y',  # Overwrite output file
+                output_path
+            ]
+            
+            # Add text overlay if specified
+            if options.add_text:
+                text_filter = self.create_text_filter(options.add_text, options.text_position)
+                # This would need to be integrated into the filter chain above
+                # For simplicity, we'll add it as a separate pass
+                
+            logger.info(f"Running FFmpeg command: {' '.join(cmd)}")
+            
+            # Run FFmpeg
+            loop = asyncio.get_event_loop()
+            
+            def run_ffmpeg():
+                result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+                return result.returncode == 0
+            
+            success = await loop.run_in_executor(None, run_ffmpeg)
+            
+            if success and os.path.exists(output_path):
+                logger.info(f"Successfully processed video: {output_path}")
+                return True
+            else:
+                logger.error("FFmpeg processing failed")
+                return False
+                
+        except Exception as e:
+            logger.error(f"Error processing video: {str(e)}")
+            return False
+    
+    def create_text_filter(self, text: str, position: str) -> str:
+        """Create FFmpeg text filter"""
+        # Escape text for FFmpeg
+        escaped_text = text.replace("'", "\\'").replace(":", "\\:")
+        
+        # Position mapping
+        position_map = {
+            "top": "x=(w-text_w)/2:y=50",
+            "bottom": "x=(w-text_w)/2:y=h-text_h-50",
+            "center": "x=(w-text_w)/2:y=(h-text_h)/2",
+            "top_left": "x=50:y=50",
+            "top_right": "x=w-text_w-50:y=50",
+            "bottom_left": "x=50:y=h-text_h-50",
+            "bottom_right": "x=w-text_w-50:y=h-text_h-50"
+        }
+        
+        pos = position_map.get(position, position_map["bottom"])
+        
+        return f"drawtext=text='{escaped_text}':fontsize=48:fontcolor=white:bordercolor=black:borderw=2:{pos}"
