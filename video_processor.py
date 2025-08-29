@@ -64,31 +64,38 @@ class VideoProcessor:
             
             ydl_opts = {
                 'outtmpl': output_path,
-                'format': 'best[height<=1080]/best',
+                'format': 'best[height<=720]/best[height<=480]/worst',
                 'extractaudio': False,
                 'writeinfojson': False,
                 'writedescription': False,
                 'writesubtitles': False,
                 'writeautomaticsub': False,
-                'ignoreerrors': False,
-                'no_warnings': False,
+                'ignoreerrors': True,
+                'no_warnings': True,
                 'quiet': True,
                 'no_color': True,
-                'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+                'user_agent': 'Mozilla/5.0 (Linux; Android 11; SM-G973F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.120 Mobile Safari/537.36',
                 'extractor_args': {
                     'youtube': {
-                        'skip': ['dash', 'hls'],
-                        'player_client': ['android', 'web']
+                        'player_client': ['android_creator', 'android_music', 'android', 'ios'],
+                        'skip': ['dash', 'hls']
                     }
                 },
                 'http_headers': {
-                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                    'Accept-Language': 'en-us,en;q=0.5',
-                    'Accept-Encoding': 'gzip, deflate',
-                    'DNT': '1',
+                    'Accept': '*/*',
+                    'Accept-Language': 'en-US,en;q=0.9',
+                    'Accept-Encoding': 'gzip, deflate, br',
                     'Connection': 'keep-alive',
-                    'Upgrade-Insecure-Requests': '1',
-                }
+                    'Sec-Fetch-Dest': 'empty',
+                    'Sec-Fetch-Mode': 'cors',
+                    'Sec-Fetch-Site': 'same-origin',
+                    'X-YouTube-Client-Name': '14',
+                    'X-YouTube-Client-Version': '16.20'
+                },
+                'cookiefile': None,
+                'sleep_interval': 0,
+                'max_sleep_interval': 0,
+                'age_limit': None
             }
             
             # Run yt-dlp in executor to avoid blocking
@@ -107,21 +114,46 @@ class VideoProcessor:
                 except Exception as e:
                     error_msg = str(e)
                     if "Sign in to confirm" in error_msg or "bot" in error_msg:
-                        # Try alternative format for YouTube
-                        fallback_opts = ydl_opts.copy()
-                        fallback_opts['format'] = 'worst[height<=720]/worst'
-                        fallback_opts.pop('extractor_args', None)
+                        # Try multiple fallback strategies for YouTube
+                        fallback_strategies = [
+                            {
+                                'format': 'worst/bestvideo[height<=480]+bestaudio/best',
+                                'extractor_args': {'youtube': {'player_client': ['android_embedded']}},
+                                'user_agent': 'com.google.android.youtube/17.31.35 (Linux; U; Android 11) gzip'
+                            },
+                            {
+                                'format': '18/worst',  # 360p mp4
+                                'extractor_args': {'youtube': {'player_client': ['tv_embedded']}},
+                                'user_agent': 'Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebkit/538.1'
+                            },
+                            {
+                                'format': 'worst',
+                                'extractor_args': None,
+                                'user_agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_6 like Mac OS X) AppleWebKit/605.1.15'
+                            }
+                        ]
                         
-                        try:
-                            with yt_dlp.YoutubeDL(fallback_opts) as ydl_fallback:
-                                ydl_fallback.download([url])
+                        for strategy in fallback_strategies:
+                            try:
+                                fallback_opts = {
+                                    'outtmpl': output_path,
+                                    'format': strategy['format'],
+                                    'quiet': True,
+                                    'no_warnings': True,
+                                    'user_agent': strategy['user_agent']
+                                }
+                                if strategy['extractor_args']:
+                                    fallback_opts['extractor_args'] = strategy['extractor_args']
                                 
-                            # Find the downloaded file
-                            for file in os.listdir(self.temp_dir):
-                                if file.startswith(f"{task_id}_input"):
-                                    return os.path.join(self.temp_dir, file)
-                        except:
-                            pass
+                                with yt_dlp.YoutubeDL(fallback_opts) as ydl_fallback:
+                                    ydl_fallback.download([url])
+                                    
+                                # Find the downloaded file
+                                for file in os.listdir(self.temp_dir):
+                                    if file.startswith(f"{task_id}_input"):
+                                        return os.path.join(self.temp_dir, file)
+                            except:
+                                continue
                     
                     raise e
             
