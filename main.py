@@ -1,8 +1,9 @@
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request, Depends
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from contextlib import asynccontextmanager
+from sqlalchemy.orm import Session
 import os
 import shutil
 import tempfile
@@ -10,9 +11,11 @@ import uuid
 from pathlib import Path
 from typing import Optional
 import asyncio
+from datetime import datetime
 from models import VideoRequest, VideoProcessingOptions, CropType, TextPosition, FilterType
 from video_processor import VideoProcessor
 from utils import cleanup_old_files, validate_url
+from database import get_db, create_tables, VideoProcessingRecord, UserStats, get_database_info
 import logging
 
 # Configure logging
@@ -23,11 +26,16 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     # Startup
     try:
+        # Initialiser la base de données
+        create_tables()
+        logger.info("Database tables created successfully")
+        
+        # Nettoyage des anciens fichiers
         cleanup_old_files("temp", max_age_hours=24)
         cleanup_old_files("output", max_age_hours=72)
         logger.info("Application started successfully")
     except Exception as e:
-        logger.error(f"Startup cleanup failed: {str(e)}")
+        logger.error(f"Startup failed: {str(e)}")
     
     yield
     
@@ -65,6 +73,7 @@ async def home(request: Request):
 
 @app.post("/api/process-video")
 async def process_video(
+    request: Request,
     url: str = Form(...),
     max_duration: int = Form(60),
     crop_type: str = Form("auto"),
@@ -73,12 +82,35 @@ async def process_video(
     filter_type: str = Form("none"),
     brightness: float = Form(1.0),
     contrast: float = Form(1.0),
-    saturation: float = Form(1.0)
+    saturation: float = Form(1.0),
+    db: Session = Depends(get_db)
 ):
     """Process a video from URL with enhancement options"""
+    task_id = str(uuid.uuid4())
+    
+    # Créer l'enregistrement en base de données
+    db_record = VideoProcessingRecord(
+        task_id=task_id,
+        source_url=url,
+        status="pending",
+        max_duration=max_duration,
+        crop_type=crop_type,
+        filter_type=filter_type,
+        brightness=brightness,
+        contrast=contrast,
+        saturation=saturation,
+        add_text=add_text,
+        text_position=text_position
+    )
+    db.add(db_record)
+    db.commit()
+    
     try:
         # Validate URL
         if not validate_url(url):
+            db_record.status = "failed"
+            db_record.error_message = "Invalid URL provided"
+            db.commit()
             raise HTTPException(status_code=400, detail="Invalid URL provided")
         
         # Create processing options
@@ -93,14 +125,38 @@ async def process_video(
             saturation=saturation
         )
         
-        # Generate unique task ID
-        task_id = str(uuid.uuid4())
+        # Mettre à jour le statut
+        db_record.status = "processing"
+        db_record.started_at = datetime.utcnow()
+        db.commit()
         
         # Process video asynchronously
         output_path = await video_processor.process_video_from_url(url, options, task_id)
         
         if not output_path or not os.path.exists(output_path):
+            db_record.status = "failed"
+            db_record.error_message = "Failed to process video"
+            db.commit()
             raise HTTPException(status_code=500, detail="Failed to process video")
+        
+        # Mettre à jour avec succès
+        db_record.status = "completed"
+        db_record.completed_at = datetime.utcnow()
+        db_record.output_file_path = output_path
+        if os.path.exists(output_path):
+            db_record.output_file_size = os.path.getsize(output_path)
+        db.commit()
+        
+        # Mettre à jour les statistiques utilisateur
+        client_ip = request.client.host if request.client and request.client.host else "unknown"
+        user_stat = db.query(UserStats).filter(UserStats.ip_address == client_ip).first()
+        if user_stat:
+            user_stat.videos_processed = user_stat.videos_processed + 1
+            user_stat.last_activity = datetime.utcnow()
+        else:
+            user_stat = UserStats(ip_address=client_ip, videos_processed=1)
+            db.add(user_stat)
+        db.commit()
         
         return JSONResponse({
             "success": True,
@@ -112,6 +168,11 @@ async def process_video(
     except Exception as e:
         error_msg = str(e)
         logger.error(f"Error processing video: {error_msg}")
+        
+        # Mettre à jour l'erreur en base
+        db_record.status = "failed"
+        db_record.error_message = error_msg
+        db.commit()
         
         # Provide user-friendly error messages
         if "Sign in to confirm" in error_msg or "bot" in error_msg:
@@ -186,6 +247,36 @@ async def cleanup_video(task_id: str):
     except Exception as e:
         logger.error(f"Error cleaning up: {str(e)}")
         raise HTTPException(status_code=500, detail="Cleanup failed")
+
+@app.get("/api/stats")
+async def get_stats(db: Session = Depends(get_db)):
+    """Get application statistics"""
+    try:
+        total_videos = db.query(VideoProcessingRecord).count()
+        completed_videos = db.query(VideoProcessingRecord).filter(VideoProcessingRecord.status == "completed").count()
+        failed_videos = db.query(VideoProcessingRecord).filter(VideoProcessingRecord.status == "failed").count()
+        total_users = db.query(UserStats).count()
+        
+        return JSONResponse({
+            "total_videos_processed": total_videos,
+            "successful_videos": completed_videos,
+            "failed_videos": failed_videos,
+            "total_users": total_users,
+            "success_rate": (completed_videos / total_videos * 100) if total_videos > 0 else 0
+        })
+    except Exception as e:
+        logger.error(f"Error getting stats: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to get statistics")
+
+@app.get("/api/database-info")
+async def database_info():
+    """Get database connection information"""
+    try:
+        info = get_database_info()
+        return JSONResponse(info)
+    except Exception as e:
+        logger.error(f"Error getting database info: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to get database info")
 
 
 if __name__ == "__main__":
