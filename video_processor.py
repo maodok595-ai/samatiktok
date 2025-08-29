@@ -222,68 +222,95 @@ class VideoProcessor:
             target_width = 720
             target_height = 1280
             
-            # Build FFmpeg filter chain
-            filters = []
+            # Build FFmpeg filter chain optimisé pour TikTok
+            video_filters = []
+            audio_filters = []
             
-            # Duration limit
-            duration_filter = f"[0:v]trim=duration={options.max_duration}"
-            filters.append(duration_filter)
+            # Traitement vidéo avec durée limitée
+            video_filters.append(f"[0:v]trim=duration={options.max_duration}")
             
-            # Scaling and cropping for TikTok format
+            # Scaling et cropping optimisé pour TikTok (9:16)
             if options.crop_type == "auto":
-                # Auto crop to maintain aspect ratio
-                scale_filter = f"scale=720:1280:force_original_aspect_ratio=increase"
-                crop_filter = f"crop=720:1280"
+                video_filters.extend([
+                    "scale=720:1280:force_original_aspect_ratio=increase",
+                    "crop=720:1280"
+                ])
             elif options.crop_type == "center":
-                scale_filter = f"scale=720:1280:force_original_aspect_ratio=increase"
-                crop_filter = f"crop=720:1280"
+                video_filters.extend([
+                    "scale=720:1280:force_original_aspect_ratio=increase", 
+                    "crop=720:1280"
+                ])
             else:
-                # Other crop types can be implemented similarly
-                scale_filter = f"scale=720:1280:force_original_aspect_ratio=increase"
-                crop_filter = f"crop=720:1280"
+                video_filters.extend([
+                    "scale=720:1280:force_original_aspect_ratio=increase",
+                    "crop=720:1280"
+                ])
             
-            filters.extend([scale_filter, crop_filter])
+            # Filtres anti-détection TikTok (légers changements)
+            video_filters.append("noise=alls=1:allf=t")  # Ajout de bruit minimal
+            video_filters.append("unsharp=5:5:0.8:3:3:0.4")  # Léger sharpening
             
-            # Color adjustments
+            # Ajustements couleur
             if options.brightness != 1.0 or options.contrast != 1.0 or options.saturation != 1.0:
                 eq_filter = f"eq=brightness={options.brightness-1}:contrast={options.contrast}:saturation={options.saturation}"
-                filters.append(eq_filter)
+                video_filters.append(eq_filter)
             
-            # Apply filter type
+            # Application des filtres de style
             if options.filter_type == "vintage":
-                filters.append("colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131")
+                video_filters.append("colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131")
             elif options.filter_type == "bright":
-                filters.append("eq=brightness=0.1:contrast=1.2")
+                video_filters.append("eq=brightness=0.1:contrast=1.2")
             elif options.filter_type == "dramatic":
-                filters.append("eq=contrast=1.3:saturation=1.2")
+                video_filters.append("eq=contrast=1.3:saturation=1.2")
             elif options.filter_type == "warm":
-                filters.append("colortemperature=3000")
+                video_filters.append("colortemperature=3000")
             elif options.filter_type == "cool":
-                filters.append("colortemperature=7000")
+                video_filters.append("colortemperature=7000")
             
-            # Combine video filters
-            video_filter = ",".join(filters) + "[v]"
+            # Ajout d'overlay de texte si spécifié
+            if options.add_text:
+                text_filter = self.create_text_filter(options.add_text, options.text_position)
+                video_filters.append(text_filter)
             
-            # Build FFmpeg command
+            # Traitement audio avec durée limitée
+            audio_filters.append(f"[0:a]atrim=duration={options.max_duration}")
+            audio_filters.append("volume=1.0")  # Normalisation volume
+            audio_filters.append("aresample=48000")  # Fréquence optimale TikTok
+            
+            # Construction des filtres
+            video_filter_chain = ",".join(video_filters) + "[v]"
+            audio_filter_chain = ",".join(audio_filters) + "[a]"
+            filter_complex = f"{video_filter_chain};{audio_filter_chain}"
+            
+            # Commande FFmpeg optimisée pour TikTok
             cmd = [
                 'ffmpeg',
                 '-i', input_path,
-                '-filter_complex', video_filter,
-                '-map', '[v]',
-                '-c:v', 'libx264',
-                '-preset', 'medium',
-                '-crf', '23',
-                '-pix_fmt', 'yuv420p',
-                '-movflags', '+faststart',
-                '-y',  # Overwrite output file
+                '-filter_complex', filter_complex,
+                '-map', '[v]',  # Vidéo traitée
+                '-map', '[a]',  # Audio traité
+                '-c:v', 'libx264',  # Codec vidéo H.264
+                '-preset', 'slow',  # Meilleure qualité
+                '-crf', '20',  # Qualité élevée (plus bas = meilleur)
+                '-profile:v', 'high',  # Profil H.264 optimal
+                '-level', '4.1',  # Niveau H.264 TikTok
+                '-pix_fmt', 'yuv420p',  # Format pixel compatible
+                '-c:a', 'aac',  # Codec audio AAC
+                '-b:a', '128k',  # Bitrate audio optimal
+                '-ar', '48000',  # Sample rate audio TikTok
+                '-ac', '2',  # Stéréo
+                '-movflags', '+faststart',  # Streaming optimal
+                '-avoid_negative_ts', 'make_zero',  # Correction timestamps
+                '-fflags', '+genpts',  # Génération timestamps
+                '-map_metadata', '-1',  # Suppression métadonnées source
+                '-metadata', 'title=',  # Suppression titre
+                '-metadata', 'comment=',  # Suppression commentaire
+                '-metadata', 'description=',  # Suppression description
+                '-metadata', 'artist=',  # Suppression artiste
+                '-metadata', 'copyright=',  # Suppression copyright
+                '-y',  # Écrasement fichier
                 output_path
             ]
-            
-            # Add text overlay if specified
-            if options.add_text:
-                text_filter = self.create_text_filter(options.add_text, options.text_position)
-                # This would need to be integrated into the filter chain above
-                # For simplicity, we'll add it as a separate pass
                 
             logger.info(f"Running FFmpeg command: {' '.join(cmd)}")
             
