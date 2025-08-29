@@ -110,8 +110,20 @@ async def process_video(
         })
         
     except Exception as e:
-        logger.error(f"Error processing video: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Processing failed: {str(e)}")
+        error_msg = str(e)
+        logger.error(f"Error processing video: {error_msg}")
+        
+        # Provide user-friendly error messages
+        if "Sign in to confirm" in error_msg or "bot" in error_msg:
+            user_msg = "Cette vidéo YouTube ne peut pas être téléchargée (restrictions). Essayez avec une autre URL ou une vidéo d'une autre plateforme."
+        elif "Failed to download" in error_msg:
+            user_msg = "Impossible de télécharger cette vidéo. Vérifiez que l'URL est correcte et que la vidéo est publique."
+        elif "Invalid URL" in error_msg:
+            user_msg = "URL invalide. Veuillez vérifier l'adresse de la vidéo."
+        else:
+            user_msg = f"Erreur de traitement: {error_msg}"
+            
+        raise HTTPException(status_code=500, detail=user_msg)
 
 @app.get("/api/download/{task_id}")
 async def download_video(task_id: str):

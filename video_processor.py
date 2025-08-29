@@ -64,7 +64,7 @@ class VideoProcessor:
             
             ydl_opts = {
                 'outtmpl': output_path,
-                'format': 'best[height<=1080]',
+                'format': 'best[height<=1080]/best',
                 'extractaudio': False,
                 'writeinfojson': False,
                 'writedescription': False,
@@ -73,21 +73,57 @@ class VideoProcessor:
                 'ignoreerrors': False,
                 'no_warnings': False,
                 'quiet': True,
-                'no_color': True
+                'no_color': True,
+                'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+                'extractor_args': {
+                    'youtube': {
+                        'skip': ['dash', 'hls'],
+                        'player_client': ['android', 'web']
+                    }
+                },
+                'http_headers': {
+                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                    'Accept-Language': 'en-us,en;q=0.5',
+                    'Accept-Encoding': 'gzip, deflate',
+                    'DNT': '1',
+                    'Connection': 'keep-alive',
+                    'Upgrade-Insecure-Requests': '1',
+                }
             }
             
             # Run yt-dlp in executor to avoid blocking
             loop = asyncio.get_event_loop()
             
             def download_sync():
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                    ydl.download([url])
+                try:
+                    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                        ydl.download([url])
+                        
+                    # Find the downloaded file
+                    for file in os.listdir(self.temp_dir):
+                        if file.startswith(f"{task_id}_input"):
+                            return os.path.join(self.temp_dir, file)
+                    return None
+                except Exception as e:
+                    error_msg = str(e)
+                    if "Sign in to confirm" in error_msg or "bot" in error_msg:
+                        # Try alternative format for YouTube
+                        fallback_opts = ydl_opts.copy()
+                        fallback_opts['format'] = 'worst[height<=720]/worst'
+                        fallback_opts.pop('extractor_args', None)
+                        
+                        try:
+                            with yt_dlp.YoutubeDL(fallback_opts) as ydl_fallback:
+                                ydl_fallback.download([url])
+                                
+                            # Find the downloaded file
+                            for file in os.listdir(self.temp_dir):
+                                if file.startswith(f"{task_id}_input"):
+                                    return os.path.join(self.temp_dir, file)
+                        except:
+                            pass
                     
-                # Find the downloaded file
-                for file in os.listdir(self.temp_dir):
-                    if file.startswith(f"{task_id}_input"):
-                        return os.path.join(self.temp_dir, file)
-                return None
+                    raise e
             
             result = await loop.run_in_executor(None, download_sync)
             
